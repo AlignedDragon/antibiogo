@@ -1,6 +1,8 @@
 # Antibiogo
 This repo includes codes written for Antibiogo's deep learning based implementation.
 
+Original baseline paper: [Pascucci et al., *AI-based mobile application to fight antibiotic resistance*, Nature Communications 12, 1173 (2021)](https://doi.org/10.1038/s41467-021-21187-3)
+
 This software is part of the Antibiogo application, a project of Fondation Medecins Sans Frontières.
 
 Antibiogo is a mobile application that reads and interprets disk diffusion based Antibiotic Susceptibility Tests (ASTs) by taking a picture of the bacterial culture with a smartphone.
