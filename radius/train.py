@@ -1,4 +1,4 @@
-"""Train one model. Example: python train.py --name D_s0 --model teacher"""
+"""Train one model. Example: python train.py --name B_s0"""
 import argparse, json, math, os, time
 
 import numpy as np
@@ -11,12 +11,9 @@ from data import MM, Zones
 from evaluate import metrics
 from student import SmallCNN
 from targets import BINS, gaussian_nll, readouts, target
-from teacher import Teacher
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 DEFAULTS = {"cnn": dict(epochs=150, batch=128, lr=3e-3, wd=0.01),
-            "teacher": dict(epochs=30, batch=32, lr=3e-4, wd=0.05),
-            "teacher_conv": dict(epochs=30, batch=32, lr=3e-4, wd=0.05),
             "big": dict(epochs=20, batch=32, lr=3e-4, wd=0.05)}
 
 
@@ -24,7 +21,7 @@ def parse():
     p = argparse.ArgumentParser()
     p.add_argument("--name", required=True)
     p.add_argument("--out", default="/cluster/scratch/msayfiddinov/antibiogo_runs")
-    p.add_argument("--model", default="cnn", help="cnn, teacher or teacher_conv (DINOv3), or the name of a timm model")
+    p.add_argument("--model", default="cnn", help="cnn, or the name of a timm model")
     p.add_argument("--res", type=int, default=256, help="input pixels; the crop always covers the same area")
     p.add_argument("--output", choices=["gaussian", "bins"], default="bins")
     p.add_argument("--seed", type=int, default=0)
@@ -74,13 +71,8 @@ def main():
         val = train
     true_mm = (val.r * 3 / val.disk).cpu().numpy()
 
-    big = a.model not in DEFAULTS
-    if big:
-        model = BigCNN(a.model)
-    elif a.model != "cnn":
-        model = Teacher(a.res, conv=a.model == "teacher_conv")
-    else:
-        model = SmallCNN(2 if a.output == "gaussian" else BINS)
+    big = a.model != "cnn"
+    model = BigCNN(a.model) if big else SmallCNN(2 if a.output == "gaussian" else BINS)
     model.to(DEVICE)
     ema = ModelEmaV3(model, decay=0.999, use_warmup=True) if big else None
     final = ema.module if big else model        # the model we evaluate and save

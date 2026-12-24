@@ -48,26 +48,6 @@ def test_student_size():
     assert SmallCNN(BINS)(torch.rand(2, 3, 256, 256)).shape == (2, BINS)
 
 
-def test_teacher():
-    from transformers import DINOv3ViTConfig, DINOv3ViTModel
-    from teacher import ConvReader, RadiusReader, Teacher
-    dino = DINOv3ViTModel(DINOv3ViTConfig(hidden_size=64, num_hidden_layers=3, num_attention_heads=4,
-                                          intermediate_size=64, num_register_tokens=4))
-    teacher = Teacher(512, dino).eval()
-    x = torch.rand(2, 3, 512, 512)
-    assert teacher(x).shape == Teacher(512, dino, conv=True)(x).shape == (2, BINS)
-    assert ConvReader().use == [3, 11, 21, 31]
-    teacher = Teacher(512, dino).eval()
-    assert all("reader" in n for n, _ in teacher.named_parameters())
-    wanted = []
-    teacher.reader.forward = lambda f, x: wanted.extend(f) or torch.zeros(2, BINS)
-    teacher(x)
-    states = dino(pixel_values=(x - teacher.mean) / teacher.std, output_hidden_states=True).hidden_states
-    assert len(wanted) == 3 and wanted[0].shape == (2, 1024, 64)
-    assert torch.allclose(wanted[0], states[1][:, 5:]) and torch.allclose(wanted[1], states[2][:, 5:])
-    assert sum(p.numel() for p in RadiusReader().parameters()) / 1e6 == pytest.approx(38.0, abs=0.1)
-
-
 def test_big():
     from big import BigCNN
     model = BigCNN("tf_efficientnetv2_b0", pretrained=False)
