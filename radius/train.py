@@ -4,7 +4,9 @@ import argparse, json, math, os, time
 import numpy as np
 import torch
 import torch.nn.functional as F
+from timm.utils import ModelEmaV3
 
+from big import BigCNN
 from data import MM, Zones
 from evaluate import metrics
 from student import SmallCNN
@@ -12,20 +14,24 @@ from targets import BINS, gaussian_nll, readouts, target
 from teacher import Teacher
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+DEFAULTS = {"cnn": dict(epochs=150, batch=128, lr=3e-3, wd=0.01),
+            "teacher": dict(epochs=30, batch=32, lr=3e-4, wd=0.05),
+            "teacher_conv": dict(epochs=30, batch=32, lr=3e-4, wd=0.05),
+            "big": dict(epochs=20, batch=32, lr=3e-4, wd=0.05)}
 
 
 def parse():
     p = argparse.ArgumentParser()
     p.add_argument("--name", required=True)
     p.add_argument("--out", default="/cluster/scratch/msayfiddinov/antibiogo_runs")
-    p.add_argument("--model", choices=["cnn", "teacher"], default="cnn")
+    p.add_argument("--model", default="cnn", help="cnn, teacher or teacher_conv (DINOv3), or the name of a timm model")
     p.add_argument("--res", type=int, default=256, help="input pixels; the crop always covers the same area")
     p.add_argument("--output", choices=["gaussian", "bins"], default="bins")
     p.add_argument("--seed", type=int, default=0)
-    p.add_argument("--epochs", type=int, help="default: 150 for the CNN, 30 for the teacher")
-    p.add_argument("--batch", type=int, help="default: 128 or 32")
-    p.add_argument("--lr", type=float, help="default: 3e-3 or 3e-4")
-    p.add_argument("--wd", type=float, help="default: 0.01 or 0.05")
+    p.add_argument("--epochs", type=int, help="default: see DEFAULTS, as for the next three")
+    p.add_argument("--batch", type=int)
+    p.add_argument("--lr", type=float)
+    p.add_argument("--wd", type=float)
     p.add_argument("--noise", type=float, default=0.03, help="relative error of the disk size")
     p.add_argument("--shift", type=float, default=1.0, help="error of the disk centre, crop pixels")
     p.add_argument("--label", choices=["true", "visible"], default="true",
@@ -34,8 +40,7 @@ def parse():
     p.add_argument("--limit", type=int, help="use only this many plates (for tests)")
     p.add_argument("--overfit", type=int, help="train and evaluate on this many zones, to test the code")
     a = p.parse_args()
-    defaults = dict(epochs=150, batch=128, lr=3e-3, wd=0.01) if a.model == "cnn" else dict(epochs=30, batch=32, lr=3e-4, wd=0.05)
-    for k, v in defaults.items():
+    for k, v in DEFAULTS.get(a.model, DEFAULTS["big"]).items():
         if getattr(a, k) is None:
             setattr(a, k, v)
     return a
@@ -69,12 +74,18 @@ def main():
         val = train
     true_mm = (val.r * 3 / val.disk).cpu().numpy()
 
-    if a.model == "teacher":
-        model = Teacher(a.res).to(DEVICE)
+    big = a.model not in DEFAULTS
+    if big:
+        model = BigCNN(a.model)
+    elif a.model != "cnn":
+        model = Teacher(a.res, conv=a.model == "teacher_conv")
     else:
-        model = SmallCNN(2 if a.output == "gaussian" else BINS).to(DEVICE)
+        model = SmallCNN(2 if a.output == "gaussian" else BINS)
+    model.to(DEVICE)
+    ema = ModelEmaV3(model, decay=0.999, use_warmup=True) if big else None
+    final = ema.module if big else model        # the model we evaluate and save
     print(f"{sum(p.numel() for p in model.parameters()) / 1e6:.2f}M trained parameters", flush=True)
-    opt = torch.optim.AdamW(model.parameters(), a.lr, weight_decay=a.wd)
+    opt = torch.optim.AdamW(model.groups(a.lr, a.wd) if big else model.parameters(), a.lr, weight_decay=a.wd)
     steps = a.epochs * (len(train) // a.batch)
     warmup = 0.05 * steps
     sched = torch.optim.lr_scheduler.LambdaLR(
@@ -96,22 +107,26 @@ def main():
             loss = gaussian_nll(out, r) if a.output == "gaussian" else F.cross_entropy(out, target(r))
             opt.zero_grad()
             loss.backward()
+            if big:
+                torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             opt.step()
             sched.step()
+            if big:
+                ema.update(model, step=sched.last_epoch)
             total += loss.detach()
-        pred = radius_mm(predict(model, val, a), val, a)
+        pred = radius_mm(predict(final, val, a), val, a)
         errors = {k: metrics(2 * (v - true_mm)) for k, v in pred.items()}
         mean = min(e["mean"] for e in errors.values())
         print(f"{epoch:4d} loss {total / len(batches):.3f} " + " ".join(
             f"{k} {e['mean']:.3f}/{e['median']:.3f}" for k, e in errors.items()) + f" {time.time() - start:.0f}s", flush=True)
         if mean < best:
             best = mean
-            torch.save(model.state_dict(), f"{folder}/best.pt")
+            torch.save(final.state_dict(), f"{folder}/best.pt")
 
-    model.load_state_dict(torch.load(f"{folder}/best.pt"))
+    final.load_state_dict(torch.load(f"{folder}/best.pt"))
     plate = np.array([k.split("_")[0] for k in val.keys])
     for tag, noisy in (("clean", False), ("noisy", True)):
-        out = predict(model, val, a, noisy)
+        out = predict(final, val, a, noisy)
         np.save(f"{folder}/{tag}_outputs.npy", out.cpu().numpy())
         for k, v in radius_mm(out, val, a).items():
             np.savez(f"{folder}/{a.name}_{tag}_{k}.npz", pred_mm=v, true_mm=true_mm, plate=plate, key=val.keys)

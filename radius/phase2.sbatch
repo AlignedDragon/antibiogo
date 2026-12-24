@@ -6,6 +6,7 @@
 #SBATCH --mem-per-cpu=8G
 #SBATCH --output=/cluster/scratch/msayfiddinov/antibiogo_runs/logs/%x_%j.log
 # Usage, from radius/: sbatch phase2.sbatch D_s0 --res 256 (more train.py options may follow)
+set -o pipefail
 source /etc/profile
 module load stack/2024-06 python/3.12.8 cuda/12.8.0
 OUT=/cluster/scratch/msayfiddinov/antibiogo_runs/phase2_$SLURM_JOB_ID
