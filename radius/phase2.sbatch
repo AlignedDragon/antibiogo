@@ -1,7 +1,8 @@
 #!/bin/bash
 #SBATCH --job-name=radius_big
-#SBATCH --time=08:00:00
-#SBATCH --gpus=nvidia_rtx_pro_4500_blackwell_server_edition:1
+#SBATCH --time=04:00:00
+#SBATCH --gpus=1
+#SBATCH --gres=gpumem:30g
 #SBATCH --cpus-per-task=4
 #SBATCH --mem-per-cpu=8G
 #SBATCH --output=/cluster/scratch/msayfiddinov/antibiogo_runs/logs/%x_%j.log
@@ -16,6 +17,6 @@ NAME=$1; shift
 train() { /cluster/scratch/msayfiddinov/envs/torch/bin/python train.py --out "$OUT" --res 512 "$@"; }
 nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -l 30 > "$OUT/gpu_mib.txt" &
 echo "== can it learn 64 crops by heart?"
-train --name check --overfit 64 --limit 10 "$@" --epochs 150 | awk 'NR == 1 || NR % 30 == 1' || exit 1
+train --name check --overfit 64 --limit 10 "$@" --epochs 150 --stop 150 | awk 'NR == 1 || NR % 30 == 1' || exit 1
 echo "== training"
 train --name $NAME "$@"

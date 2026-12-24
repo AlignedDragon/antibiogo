@@ -10,7 +10,7 @@ from big import BigCNN
 from data import MM, Zones
 from evaluate import metrics
 from student import SmallCNN
-from targets import BINS, gaussian_nll, readouts, target
+from targets import BINS, distill_loss, gaussian_nll, readouts, target
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 DEFAULTS = {"cnn": dict(epochs=150, batch=128, lr=3e-3, wd=0.01),
@@ -25,14 +25,17 @@ def parse():
     p.add_argument("--res", type=int, default=256, help="input pixels; the crop always covers the same area")
     p.add_argument("--output", choices=["gaussian", "bins"], default="bins")
     p.add_argument("--seed", type=int, default=0)
-    p.add_argument("--epochs", type=int, help="default: see DEFAULTS, as for the next three")
+    p.add_argument("--epochs", type=int, help="default: see DEFAULTS, as for batch, lr and wd")
     p.add_argument("--batch", type=int)
+    p.add_argument("--stop", type=int, help="end after this many epochs, without changing the schedule")
+    p.add_argument("--drop-path", type=float, default=0.2, help="timm models only")
     p.add_argument("--lr", type=float)
     p.add_argument("--wd", type=float)
     p.add_argument("--noise", type=float, default=0.03, help="relative error of the disk size")
     p.add_argument("--shift", type=float, default=1.0, help="error of the disk centre, crop pixels")
     p.add_argument("--label", choices=["true", "visible"], default="true",
                    help="with a wrong disk size: predict the true radius, or the one seen in the crop")
+    p.add_argument("--teacher", help="file from teacher.py: learn from these outputs too, on the same crops")
     p.add_argument("--legacy", action="store_true", help="old setup: unscaled crops, no augmentation")
     p.add_argument("--limit", type=int, help="use only this many plates (for tests)")
     p.add_argument("--overfit", type=int, help="train and evaluate on this many zones, to test the code")
@@ -72,7 +75,7 @@ def main():
     true_mm = (val.r * 3 / val.disk).cpu().numpy()
 
     big = a.model != "cnn"
-    model = BigCNN(a.model) if big else SmallCNN(2 if a.output == "gaussian" else BINS)
+    model = BigCNN(a.model, a.drop_path) if big else SmallCNN(2 if a.output == "gaussian" else BINS)
     model.to(DEVICE)
     ema = ModelEmaV3(model, decay=0.999, use_warmup=True) if big else None
     final = ema.module if big else model        # the model we evaluate and save
@@ -84,19 +87,29 @@ def main():
         opt, lambda s: min((s + 1) / warmup, 0.5 * (1 + math.cos(math.pi * s / steps))))
 
     mistakes = {} if a.overfit else dict(augment=True, noise=a.noise, shift=a.shift)
+    if a.teacher:
+        views = torch.load(a.teacher, map_location=DEVICE)
+        assert views["keys"] == train.keys and (views["noise"], views["shift"]) == (a.noise, a.shift)
+        view_order = torch.randperm(len(views["draws"])).tolist()
     best, start = float("inf"), time.time()
-    for epoch in range(a.epochs):
+    for epoch in range(a.stop or a.epochs):
         model.train()
         total = 0
         batches = torch.randperm(len(train), device=DEVICE).split(a.batch)[:len(train) // a.batch]
+        if a.teacher:
+            view = view_order[epoch % len(view_order)]
+            draws, teacher = views["draws"][view], views["logits"][view]
         for i in batches:
             if a.legacy:
                 img, r, _ = train.crops(i, disk_norm=False)
             else:
-                img, true, visible = train.crops(i, a.res, **mistakes)
+                img, true, visible = train.crops(i, a.res, **mistakes, draws=draws[:, i] if a.teacher else None)
                 r = true if a.label == "true" else visible
             out = model(img)
-            loss = gaussian_nll(out, r) if a.output == "gaussian" else F.cross_entropy(out, target(r))
+            if a.teacher:
+                loss = distill_loss(out, teacher[i].float(), target(r))
+            else:
+                loss = gaussian_nll(out, r) if a.output == "gaussian" else F.cross_entropy(out, target(r))
             opt.zero_grad()
             loss.backward()
             if big:

@@ -55,32 +55,41 @@ class Zones:
         for k in ("plate", "x", "y", "r", "disk"):
             setattr(self, k, getattr(self, k)[:n])
 
-    def crops(self, i, res=CROP, disk_norm=True, augment=False, noise=0.0, shift=0.0, gen=None):
+    def draw(self, n, augment=True, gen=None):
+        """The random numbers behind n crops (7, n): disk size, turn, mirror, shift x and y, contrast, brightness."""
+        normal = lambda *s: torch.randn(*s, device=self.r.device, generator=gen).clamp(-3, 3)
+        uniform = lambda *s: torch.rand(*s, device=self.r.device, generator=gen)
+        draws = [normal(1, n), uniform(1, n), uniform(1, n), normal(2, n)]
+        draws += [uniform(1, n), uniform(1, n)] if augment else [torch.zeros(2, n, device=self.r.device)]
+        return torch.cat(draws)
+
+    def crops(self, i, res=CROP, disk_norm=True, augment=False, noise=0.0, shift=0.0,
+              gen=None, draws=None):
         """Images in [0, 1], plus the true and the visible zone radius in crop pixels.
 
         noise, shift: size of the simulated detector mistakes, as the standard deviation
         of the relative disk size and of the disk centre in crop pixels.
+        draws: random numbers from draw(), to repeat the same crops.
         """
         device, n = self.r.device, len(i)
-        normal = lambda *s: torch.randn(*s, device=device, generator=gen).clamp(-3, 3)
-        uniform = lambda *s: torch.rand(*s, device=device, generator=gen)
+        size, turn, mirror, dx, dy, contrast, brightness = self.draw(n, augment, gen) if draws is None else draws
         true_step = self.disk[i] / DISK_R if disk_norm else torch.ones(n, device=device)
-        step = true_step * (1 + noise * normal(n))      # plate pixels per crop pixel
+        step = true_step * (1 + noise * size)      # plate pixels per crop pixel
 
         fine = max(res, 2 * CROP)       # sample finely, then average, to avoid aliasing
         u = (torch.arange(fine, device=device) + 0.5) * CROP / fine - CROP / 2
         v, u = torch.meshgrid(u, u, indexing="ij")
-        angle = uniform(n) * 2 * math.pi * augment
-        flip = 1 - 2 * ((uniform(n) < 0.5) & augment).float()
+        angle = turn * 2 * math.pi * augment
+        flip = 1 - 2 * ((mirror < 0.5) & augment).float()
         cos, sin = (a[:, None, None] for a in (angle.cos(), angle.sin()))
         fu = u * flip[:, None, None]
-        dx, dy = (shift * normal(2, n))[..., None, None]
+        dx, dy = (shift * a[:, None, None] for a in (dx, dy))
         s = step[:, None, None]
         img = self.sample(self.plate[i], self.x[i][:, None, None] + s * (cos * fu - sin * v + dx),
                           self.y[i][:, None, None] + s * (sin * fu + cos * v + dy))
         img = F.avg_pool2d(img, fine // res) / 255
         if augment:
-            contrast, brightness = 0.8 + 0.4 * uniform(n, 1, 1, 1), 0.2 * uniform(n, 1, 1, 1) - 0.1
+            contrast, brightness = (a[:, None, None, None] for a in (0.8 + 0.4 * contrast, 0.2 * brightness - 0.1))
             img = ((img - 0.5) * contrast + 0.5 + brightness).clamp(0, 1)
         return img, self.r[i] / true_step, self.r[i] / step
 

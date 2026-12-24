@@ -7,7 +7,7 @@ import torch.nn.functional as F
 
 from data import DISK_R, Zones
 from student import SmallCNN
-from targets import BINS, SCALE, readouts, target
+from targets import BINS, SCALE, distill_loss, readouts, target
 
 
 @pytest.fixture(scope="module")
@@ -55,3 +55,16 @@ def test_big():
     groups = model.groups(1.0, 0.05)
     assert sum(p.numel() for g in groups for p in g["params"]) == sum(p.numel() for p in model.parameters())
     assert min(g["lr"] for g in groups) == pytest.approx(0.1) and groups[-1]["lr"] == 1
+
+
+def test_distill():
+    z, y = torch.randn(4, BINS), torch.arange(4)
+    assert distill_loss(z, z + 5, y).item() == pytest.approx(0.3 * F.cross_entropy(z, y).item(), rel=1e-4)
+    assert distill_loss(z, -z, y) > distill_loss(z, z, y)
+
+
+def test_same_draws_give_the_same_crop(zones):
+    draws, i = zones.draw(len(zones)), torch.tensor([3, 0, 2])
+    kw = dict(augment=True, noise=0.03, shift=1.0)
+    small, large = (zones.crops(i, res, draws=draws[:, i], **kw)[0] for res in (256, 512))
+    assert (small - F.avg_pool2d(large, 2)).abs().mean() < 1e-3

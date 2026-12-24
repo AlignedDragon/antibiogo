@@ -1,0 +1,4 @@
+N_lr1 --lr 1e-3 --epochs 60 --drop-path 0
+N_lr3 --lr 3e-3 --epochs 60 --drop-path 0
+N_lr3_drop --lr 3e-3 --epochs 60
+N_lr3_long --lr 3e-3 --epochs 150 --drop-path 0

@@ -7,9 +7,9 @@ from targets import BINS
 
 
 class BigCNN(nn.Module):
-    def __init__(self, name, pretrained=True):
+    def __init__(self, name, drop_path=0.2, pretrained=True):
         super().__init__()
-        self.net = timm.create_model(name, pretrained=pretrained, num_classes=BINS, drop_path_rate=0.2)
+        self.net = timm.create_model(name, pretrained=pretrained, num_classes=BINS, drop_path_rate=drop_path)
         self.net.set_grad_checkpointing()       # slower, but fits a 32 GB GPU
         for k in ("mean", "std"):
             self.register_buffer(k, torch.tensor(self.net.pretrained_cfg[k])[:, None, None], persistent=False)

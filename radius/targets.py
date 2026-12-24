@@ -2,6 +2,7 @@
 import math
 
 import torch
+import torch.nn.functional as F
 
 BINS = 181                              # one bin per pixel of radius, 1..181
 SCALE = math.sqrt(2) * 255 / 4          # the repo's scaling of the two Gaussian outputs
@@ -25,3 +26,9 @@ def readouts(out):
     p = out.softmax(1)
     k = torch.arange(1, BINS + 1, device=out.device).float()
     return {"mean": p @ k, "median": (p.cumsum(1) < 0.5).sum(1) + 1.0, "peak": p.argmax(1) + 1.0}
+
+
+def distill_loss(student, teacher, y, T=2.0, a=0.3):
+    """Hinton et al.'s distillation: a is the weight of the true label, T softens both outputs."""
+    soft = F.kl_div(F.log_softmax(student / T, 1), F.log_softmax(teacher / T, 1), reduction="batchmean", log_target=True)
+    return a * F.cross_entropy(student, y) + (1 - a) * T * T * soft

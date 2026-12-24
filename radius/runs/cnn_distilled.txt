@@ -1,0 +1,3 @@
+K_s0 --model cnn --seed 0 --teacher /cluster/scratch/msayfiddinov/antibiogo_runs/views_mn4_l3m3.pt
+K_s1 --model cnn --seed 1 --teacher /cluster/scratch/msayfiddinov/antibiogo_runs/views_mn4_l3m3.pt
+K_s2 --model cnn --seed 2 --teacher /cluster/scratch/msayfiddinov/antibiogo_runs/views_mn4_l3m3.pt
