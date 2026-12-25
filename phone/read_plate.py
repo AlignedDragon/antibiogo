@@ -1,12 +1,13 @@
 """Read a photo of a plate with the two TFLite models, as the phone app should: every disk, its zone and what to check.
 
-Example: python read_plate.py ~/antibiogo_models/phone photo.jpg          (prints JSON)
+Example: python read_plate.py ~/antibiogo_models/phone photo.jpg [--corrected]          (prints JSON)
+--corrected lowers the confidence, which is a little too high, and so flags more zones. The diameters stay the same.
 Needs only NumPy, Pillow and TFLite. Diameters are in mm. Positions are in pixels of the upright photo (after its EXIF
 rotation), with (0, 0) at its top left corner, so the centre of the first pixel is (0.5, 0.5).
 The whole dish must be in view and should fill the photo. Run both models in 32 bits, on the phone's processor: in 16 bits,
 as on its graphics chip, the detector fails on 2 of the 326 validation plates.
 """
-import json, os, sys
+import argparse, json, os
 
 import numpy as np
 from PIL import Image, ImageOps
@@ -17,6 +18,7 @@ DISK_R = 16                         # disk radius in the zone crops, in pixels
 MM = 3 / DISK_R                     # mm per crop pixel: disks are 6 mm wide
 FOUND = 0.5                         # lowest score of a disk
 SURE = 0.99                         # below this confidence, a person should check the zone
+TEMPERATURE = 1.14                  # for --corrected; fitted on the validation set
 MAX_DISKS = 20
 # When to doubt the whole photo, in pixels of the reduced photo:
 EDGE = 5                            # a dish closer to the edge may be cut off, and disks lost
@@ -69,15 +71,18 @@ def find_disks(out):
     return dish, np.array(disks)
 
 
-def read_zone(p):
+def read_zone(p, corrected=False):
     """Zone diameter from the probabilities of the 181 radii, and the confidence that it is right within 3 and 2 mm."""
     middle = (p.cumsum() < 0.5).sum()
+    if corrected:
+        p = p ** (1 / TEMPERATURE)          # the same as dividing the logits
+        p = p / p.sum()
     off = 2 * MM * np.abs(np.arange(len(p)) - middle)
     return 2 * MM * (middle + 1), p[off <= 3 + 1e-6].sum(), p[off <= 2 + 1e-6].sum()
 
 
-def read_plate(photo, detector, zones):
-    """photo: a PIL image, with the whole dish in view."""
+def read_plate(photo, detector, zones, corrected=False):
+    """photo: a PIL image, with the whole dish in view. corrected: see the top of this file."""
     assert photo.mode[0] not in "IF", "photos must have 8 bits per colour"
     photo = ImageOps.exif_transpose(photo).convert("RGB")
     scale = max(photo.size) / SIZE
@@ -96,7 +101,7 @@ def read_plate(photo, detector, zones):
                   dish=dict(x=x * scale, y=y * scale, width=w * scale, height=h * scale, score=score,
                             shape="round" if is_round else "rectangular"))
     for x, y, _ in disks:
-        diameter, sure3, sure2 = read_zone(zones(crop(photo, x, y, radius / DISK_R, ZONE_RES)))
+        diameter, sure3, sure2 = read_zone(zones(crop(photo, x, y, radius / DISK_R, ZONE_RES)), corrected)
         result["disks"].append(dict(x=x * scale, y=y * scale, zone_mm=diameter, confidence_3mm=sure3, confidence_2mm=sure2,
                                     check_3mm=not sure3 >= SURE, check_2mm=not sure2 >= SURE))      # also if not a number
     return result
@@ -107,5 +112,10 @@ def load(folder):
 
 
 if __name__ == "__main__":
-    folder, path = sys.argv[1:]
-    print(json.dumps(read_plate(Image.open(path), *load(folder)), indent=1, default=lambda v: round(float(v), 4)))
+    p = argparse.ArgumentParser()
+    p.add_argument("models")
+    p.add_argument("photo")
+    p.add_argument("--corrected", action="store_true")
+    a = p.parse_args()
+    result = read_plate(Image.open(a.photo), *load(a.models), a.corrected)
+    print(json.dumps(result, indent=1, default=lambda v: round(float(v), 4)))

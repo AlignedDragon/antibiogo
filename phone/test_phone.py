@@ -6,7 +6,7 @@ import pytest
 import torch
 from PIL import Image
 
-from read_plate import crop, find_disks, read_plate, read_zone
+from read_plate import TEMPERATURE, crop, find_disks, read_plate, read_zone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path += [os.path.join(HERE, "..", "radius"), os.path.join(HERE, "..", "detect")]
@@ -104,6 +104,21 @@ def test_zone_checks(p, checks):
     detector = detector_for([(320, 320, 400, 400, *ROUND), (320, 320, 20, 20, *DISK)])
     (found,) = read_plate(Image.new("RGB", (1024, 1024)), detector, lambda image: answer)["disks"]
     assert (found["check_3mm"], found["check_2mm"]) == checks
+
+
+def test_correction_changes_only_the_confidence():
+    logits = 5 * torch.randn(20, 181, generator=torch.Generator().manual_seed(0)).double()
+    for plain, soft in zip(logits.softmax(1).numpy(), (logits / TEMPERATURE).softmax(1).numpy()):
+        diameter, *sure = read_zone(plain, corrected=True)
+        middle = round(diameter / (2 * MM)) - 1
+        assert diameter == read_zone(plain)[0]
+        assert sure == pytest.approx([soft[max(middle - k, 0):middle + k + 1].sum() for k in (8, 5)])
+    answer = np.zeros(181)
+    answer[[79, 100]] = 0.992, 0.008                    # 0.992 becomes 0.986
+    detector = detector_for([(320, 320, 400, 400, *ROUND), (320, 320, 20, 20, *DISK)])
+    for corrected in (False, True):
+        (found,) = read_plate(Image.new("RGB", (1024, 1024)), detector, lambda image: answer, corrected)["disks"]
+        assert found["check_3mm"] == corrected and found["zone_mm"] == 30
 
 
 @pytest.mark.parametrize("dish, width, doubt", [
