@@ -47,6 +47,7 @@ def tflite(net, out):
     phone = convert(tf, model, net["x"].shape[1], out)
     worst = max(np.abs(phone(x) - y).max() for x, y in zip(net["x"], net["y"]))
     print(f"{out}: {os.path.getsize(out) / 1e6:.1f} MB, largest difference in probability {worst:.1e}")
+    assert worst < 1e-4, "the TFLite model does not match the PyTorch model"
 
 
 if __name__ == "__main__":

@@ -53,7 +53,7 @@ def read(out, threshold):
     found = torch.stack([x, y, (w + h) / 4, score[:, 0]], 1)[keep]
     found = found[found[:, 3].argsort(descending=True)]
     disks = []
-    while len(found) and len(disks) < MAX_DISKS:    # disks never overlap: drop everything within a disk's width
+    while len(found) and len(disks) < MAX_DISKS:    # disks never overlap: drop everything within 1.5 radii of a surer one
         disks.append(found[0])
         found = found[(found[:, :2] - found[0, :2]).norm(dim=1) > 1.5 * found[0, 2]]
     return dish, torch.stack(disks) if disks else found

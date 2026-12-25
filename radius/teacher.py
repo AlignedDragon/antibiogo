@@ -1,6 +1,6 @@
 """Save the teacher's outputs on random views of every training zone.
 
-Example: python teacher.py views.pt tf_efficientnetv2_xl.in21k=RUN/best.pt convnext_xxlarge.clip_laion2b_soup_ft_in12k=RUN/best.pt
+Example: python teacher.py views.pt --res 512 tf_efficientnetv2_xl.in21k=RUN/best.pt convnext_xxlarge.clip_laion2b_soup_ft_in12k=RUN/best.pt
 Several models are averaged as probabilities. Students then train on exactly these crops (train.py --teacher).
 """
 import argparse, json, os

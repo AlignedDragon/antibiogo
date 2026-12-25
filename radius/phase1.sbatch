@@ -15,7 +15,7 @@ run "check_A --legacy --output gaussian --epochs 1 --limit 40" && run "check_B -
 echo "check passed $(date)"
 
 # legacy: compare with xyr/results.json
-xargs -P 3 -I{} bash -c 'run "{}"' <<RUNS
+xargs -P 3 -I{} bash -c 'run "{}"' <<RUNS || status=1
 A_s0 --output gaussian --seed 0
 B_s0 --seed 0
 legacy --legacy --output gaussian
@@ -26,3 +26,4 @@ A_s2 --output gaussian --seed 2
 B_s2 --seed 2
 RUNS
 echo "finished $(date), results in $OUT"
+exit ${status:-0}

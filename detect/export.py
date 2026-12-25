@@ -69,6 +69,7 @@ def tflite(net, out):
         sure = y[:, 4] * y[:, 5:].max(1) > 0.1      # empty places have meaningless boxes
         box, prob = max(box, diff[sure, :4].max()), max(prob, diff[:, 4:].max())
     print(f"{out}: {os.path.getsize(out) / 1e6:.1f} MB, largest difference {box:.1e} pixels and {prob:.1e} in score")
+    assert box < 0.01 and prob < 1e-3, "the TFLite model does not match the PyTorch model"
 
 
 if __name__ == "__main__":

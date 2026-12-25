@@ -16,7 +16,11 @@ NOISE, SHIFT = 0.03, 1.0             # detector mistakes imitated in training, s
 
 
 def plate_split(z):
-    """{plate: split}. Of byte-identical photos only the most held-out copy is kept."""
+    """{plate: split}. Of byte-identical photos only the most held-out copy is kept.
+
+    Other photos of a training dish remain in val and test (about a third and a quarter of the plates), so report
+    dishes unseen in training separately, as in ~/antibiogo_models/final_test.
+    """
     paths = [n for n in z.namelist() if n.startswith("antidata/yolo_database/") and n.endswith(".jpg")]
     paths.sort(key=lambda n: (SPLITS.index(n.split("/")[2]), n))
     split, seen = {}, set()
