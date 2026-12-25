@@ -1,0 +1,3 @@
+nano_640 --size nano --res 640
+tiny_640 --size tiny --res 640
+nano_416 --size nano --res 416
