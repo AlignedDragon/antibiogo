@@ -12,6 +12,7 @@ CROP = 256          # crop width in crop pixels
 DISK_R = 16         # disk radius in crop pixels, after scaling
 MM = 3 / DISK_R     # mm per crop pixel (the disk radius is 3 mm)
 SPLITS = ["test", "val", "train"]    # most held-out first
+NOISE, SHIFT = 0.03, 1.0             # detector mistakes imitated in training, see Zones.crops
 
 
 def plate_split(z):
@@ -29,17 +30,23 @@ def plate_split(z):
     return split
 
 
+def load(split, limit, *labels):
+    """Names and photos (N, 1024, 1024, 3) of one split, and the label files asked for."""
+    with zipfile.ZipFile(ZIP) as z:
+        names = [n for n, s in plate_split(z).items() if s == split][:limit]
+        files = [json.loads(z.read(f"antidata/complete/{f}_1024.json")) for f in labels]
+        blobs = [z.read(f"antidata/complete/images/{n}") for n in names]
+    with ThreadPoolExecutor(8) as pool:
+        photos = list(pool.map(lambda b: np.array(Image.open(io.BytesIO(b)).convert("RGB")), blobs))
+    return names, torch.from_numpy(np.stack(photos)), *files
+
+
 class Zones:
     """All zones of one split: plates (N, 1024, 1024, 3) and one row of labels per zone."""
 
     def __init__(self, split, device="cuda", limit=None):
-        with zipfile.ZipFile(ZIP) as z:
-            names = [n for n, s in plate_split(z).items() if s == split][:limit]
-            circles, disks = (json.loads(z.read(f"antidata/complete/{f}_1024.json")) for f in ("ihz", "pellets"))
-            blobs = [z.read(f"antidata/complete/images/{n}") for n in names]
-        with ThreadPoolExecutor(8) as pool:
-            plates = list(pool.map(lambda b: np.array(Image.open(io.BytesIO(b)).convert("RGB")), blobs))
-        self.plates = torch.from_numpy(np.stack(plates)).to(device)
+        names, plates, circles, disks = load(split, limit, "ihz", "pellets")
+        self.plates = plates.to(device)
         # Zone i and disk i of a plate share the same centre.
         rows = [(p, x, y, r, disks[n][i][2]) for p, n in enumerate(names) for i, (x, y, r) in enumerate(circles[n])]
         self.keys = [f"{n[:-4]}_{i}" for n in names for i in range(len(circles[n]))]
@@ -77,6 +84,7 @@ class Zones:
         step = true_step * (1 + noise * size)      # plate pixels per crop pixel
 
         fine = max(res, 2 * CROP)       # sample finely, then average, to avoid aliasing
+        assert fine % res == 0, "the resolution must divide 512, or be at least 512"
         u = (torch.arange(fine, device=device) + 0.5) * CROP / fine - CROP / 2
         v, u = torch.meshgrid(u, u, indexing="ij")
         angle = turn * 2 * math.pi * augment

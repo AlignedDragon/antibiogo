@@ -4,7 +4,9 @@ import os, sys
 import torch
 import torch.nn as nn
 
-sys.path.append(os.environ.get("YOLOX", "/cluster/home/msayfiddinov/antibiogo_models/yolox/YOLOX"))
+# github.com/Megvii-BaseDetection/YOLOX at commit 6ddff48, and its published weights
+YOLOX_DIR = os.environ.get("YOLOX_DIR", os.path.expanduser("~/antibiogo_models/yolox"))
+sys.path.append(f"{YOLOX_DIR}/YOLOX")
 from yolox.models import YOLOPAFPN, YOLOX, YOLOXHead
 
 SIZES = {"nano": (0.33, 0.25, True), "tiny": (0.33, 0.375, False)}      # depth, width, depthwise
@@ -33,6 +35,7 @@ class Detector(nn.Module):
         img = img.flip(1) * 255                     # YOLOX was trained on BGR in 0..255
         if shapes is None:
             return self.net(img)
+        # YOLOX takes the first rows as the real boxes and expects zeros after them.
         real = shapes[..., 0] >= 0
         order = real.int().argsort(dim=1, descending=True, stable=True)
         return self.net(img, (shapes * real[..., None]).gather(1, order[..., None].expand_as(shapes)))
@@ -42,7 +45,8 @@ def read(out, threshold):
     """One photo's output (places, 8) as dish (class, x, y, w, h, score) and disks (n, 4): x, y, radius, score."""
     score = out[:, 4:5] * out[:, 5:]
     best = score[:, 1:].max(1).values.argmax()
-    dish = torch.cat([1 + score[best, 1:].argmax(0, keepdim=True), out[best, :4], score[best, 1:].max(0, keepdim=True).values])
+    sure, kind = score[best, 1:].max(0)
+    dish = torch.cat([1 + kind[None], out[best, :4], sure[None]])
     x, y, w, h = out[:, :4].T
     inside = ((x - dish[1]).abs() < dish[3] / 2) & ((y - dish[2]).abs() < dish[4] / 2)
     keep = torch.where((score[:, 0] > threshold) & inside)[0]

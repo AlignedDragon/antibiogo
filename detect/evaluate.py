@@ -1,6 +1,7 @@
 """Score a detector plate by plate. A plate is perfect if the dish, its shape and all disks are found, and nothing else."""
 import numpy as np
 import torch
+from torchvision.ops import box_iou
 
 from model import read
 
@@ -8,19 +9,12 @@ from model import read
 @torch.no_grad()
 def predict(model, plates, res, batch=16):
     """Outputs with boxes in photo pixels (n, places, 8), in exact 32 bits as on a phone's processor."""
-    torch.backends.cudnn.allow_tf32 = False         # the GPU's fast mode moves boxes by up to a pixel
+    torch.backends.cudnn.allow_tf32 = False         # the fast mode moves boxes by up to a pixel; it stays off afterwards
     model.eval()
     index = torch.arange(len(plates), device=plates.photos.device)
     out = torch.cat([model(plates.batch(i, res)[0]).float() for i in index.split(batch)])
     out[..., :4] *= plates.photos.shape[1] / res
     return out.cpu()
-
-
-def iou(a, b):
-    """Two boxes as x, y, width, height."""
-    lo, hi = np.maximum(a[:2] - a[2:] / 2, b[:2] - b[2:] / 2), np.minimum(a[:2] + a[2:] / 2, b[:2] + b[2:] / 2)
-    both = np.prod(np.clip(hi - lo, 0, None))
-    return both / (np.prod(a[2:]) + np.prod(b[2:]) - both)
 
 
 def score(out, plates, threshold=0.5):
@@ -37,7 +31,7 @@ def score(out, plates, threshold=0.5):
             matches.append((p, t, 3 * gap[d, t] / r, disks[d, 2] / r - 1, pooled / r - 1))
         rows.append(dict(plate=plates.names[p], disks=len(true), missed=int((~hit.any(0)).sum()),
                          extra=int((~hit.any(1)).sum()), shape_ok=bool(dish[0] == shapes[0, 0]),
-                         iou=float(iou(dish[1:5], shapes[0, 1:5]))))
+                         iou=box_iou(torch.tensor(dish[None, 1:5]), torch.tensor(shapes[:1, 1:5]), fmt="cxcywh").item()))
     return rows, np.array(matches)
 
 
@@ -47,10 +41,11 @@ def perfect(row):
 
 def summary(rows, matches):
     get = lambda k: np.array([r[k] for r in rows])
-    pct = lambda v, q: np.percentile(np.abs(v), q)
-    shift, size, pooled = matches[:, 2:].T if len(matches) else np.full((3, 1), np.nan)
+    errors = np.abs(matches[:, 2:]) if len(matches) else np.full((1, 3), np.nan)
+    shift, size, pooled = np.percentile(errors, [50, 99, 100], axis=0).T        # median, 99%, largest
+    size, pooled = 100 * size, 100 * pooled
     return (f"perfect plates {sum(map(perfect, rows))}/{len(rows)}, disks missed {get('missed').sum()}/{get('disks').sum()}, "
             f"extra {get('extra').sum()}, wrong dish shape {(~get('shape_ok')).sum()}, dish overlap mean {get('iou').mean():.3f} "
-            f"worst {get('iou').min():.3f}\n     centre error mm median {pct(shift, 50):.2f} 99% {pct(shift, 99):.2f} max {shift.max():.2f}; "
-            f"disk size error % median {100 * pct(size, 50):.1f} 99% {100 * pct(size, 99):.1f} max {100 * pct(size, 100):.1f}, "
-            f"plate median {100 * pct(pooled, 50):.1f} / {100 * pct(pooled, 99):.1f} / {100 * pct(pooled, 100):.1f}")
+            f"worst {get('iou').min():.3f}\n     centre error mm median {shift[0]:.2f} 99% {shift[1]:.2f} max {shift[2]:.2f}; "
+            f"disk size error % median {size[0]:.1f} 99% {size[1]:.1f} max {size[2]:.1f}, "
+            f"plate median {pooled[0]:.1f} / {pooled[1]:.1f} / {pooled[2]:.1f}")

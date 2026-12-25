@@ -2,10 +2,11 @@
 import argparse, json, math, os, time
 
 import torch
+from timm.optim import param_groups_weight_decay
 from timm.utils import ModelEmaV3
 
 from evaluate import predict, score, summary
-from model import Detector
+from model import YOLOX_DIR, Detector
 from plates import Plates
 
 
@@ -14,7 +15,7 @@ def parse():
     p.add_argument("--name", required=True)
     p.add_argument("--out", default="/cluster/scratch/msayfiddinov/antibiogo_runs/detect")
     p.add_argument("--size", choices=["nano", "tiny"], default="nano")
-    p.add_argument("--weights", default="/cluster/home/msayfiddinov/antibiogo_models/yolox/weights/yolox_{}.pth")
+    p.add_argument("--weights", default=YOLOX_DIR + "/weights/yolox_{}.pth")
     p.add_argument("--res", type=int, default=640)
     p.add_argument("--epochs", type=int, default=200)
     p.add_argument("--batch", type=int, default=16)
@@ -32,12 +33,11 @@ def main():
     json.dump(vars(a), open(f"{folder}/config.json", "w"), indent=1)
     train = Plates("train", limit=a.overfit)
     val = train if a.overfit else Plates("val")
+    a.batch = min(a.batch, len(train))
     model = Detector(a.size, a.weights.format(a.size)).cuda()
     ema = ModelEmaV3(model, decay=0.999, use_warmup=True)
     print(f"{sum(p.numel() for p in model.parameters()) / 1e6:.2f}M parameters, {len(train)} plates", flush=True)
-    decay = [p for p in model.parameters() if p.ndim > 1]
-    rest = [p for p in model.parameters() if p.ndim <= 1]
-    opt = torch.optim.SGD([dict(params=decay, weight_decay=5e-4), dict(params=rest)], a.lr, momentum=0.9, nesterov=True)
+    opt = torch.optim.SGD(param_groups_weight_decay(model, 5e-4), a.lr, momentum=0.9, nesterov=True)
     steps = a.epochs * (len(train) // a.batch)
     sched = torch.optim.lr_scheduler.LambdaLR(
         opt, lambda s: min((s + 1) / (0.05 * steps), 0.02 + 0.49 * (1 + math.cos(math.pi * s / steps))))
@@ -55,10 +55,10 @@ def main():
             sched.step()
             ema.update(model, step=sched.last_epoch)
             total += loss.detach()
-        if (epoch + 1) % max(1, a.epochs // 10) == 0:
+        if (epoch + 1) % max(1, a.epochs // 10) == 0 or epoch + 1 == a.epochs:
             print(f"{epoch + 1:4d} loss {total / (len(train) // a.batch):.2f} {time.time() - start:.0f}s "
                   + summary(*score(predict(ema.module, val, a.res), val)), flush=True)
-    torch.save(ema.module.state_dict(), f"{folder}/last.pt")        # the last weights: nothing is picked on val
+            torch.save(ema.module.state_dict(), f"{folder}/last.pt")    # the last weights: nothing is picked on val
     torch.save(predict(ema.module, val, a.res), f"{folder}/val_outputs.pt")
 
 

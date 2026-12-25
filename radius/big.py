@@ -1,4 +1,4 @@
-"""A large pretrained CNN from timm, fine-tuned end to end: crop in, 181 bins out."""
+"""A pretrained CNN from timm, large or phone-sized, fine-tuned end to end: crop in, 181 bins out."""
 import timm
 import torch
 import torch.nn as nn
@@ -10,7 +10,6 @@ class BigCNN(nn.Module):
     def __init__(self, name, drop_path=0.2, pretrained=True):
         super().__init__()
         self.net = timm.create_model(name, pretrained=pretrained, num_classes=BINS, drop_path_rate=drop_path)
-        self.net.set_grad_checkpointing()       # slower, but fits a 32 GB GPU
         for k in ("mean", "std"):
             self.register_buffer(k, torch.tensor(self.net.pretrained_cfg[k])[:, None, None], persistent=False)
 

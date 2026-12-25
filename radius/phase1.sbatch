@@ -6,15 +6,10 @@
 #SBATCH --mem-per-cpu=6G
 #SBATCH --output=/cluster/scratch/msayfiddinov/antibiogo_runs/logs/%x_%j.log
 # Run from radius/: a short check of both outputs, then 8 runs, 3 at a time.
-source /etc/profile
-module load stack/2024-06 python/3.12.8 cuda/12.8.0
+source ../env.sh
 export OMP_NUM_THREADS=2
-export OUT=/cluster/scratch/msayfiddinov/antibiogo_runs/phase1_$SLURM_JOB_ID
+export OUT=$RUNS/phase1_$SLURM_JOB_ID
 mkdir -p "$OUT"
-run() {
-    /cluster/scratch/msayfiddinov/envs/torch/bin/python train.py --out "$OUT" --name $1 > "$OUT/${1%% *}.log" 2>&1 || { echo "FAILED $1"; return 1; }
-}
-export -f run
 
 run "check_A --legacy --output gaussian --epochs 1 --limit 40" && run "check_B --epochs 1 --limit 40" || exit 1
 echo "check passed $(date)"

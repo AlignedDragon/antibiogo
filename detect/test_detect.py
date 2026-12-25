@@ -1,4 +1,4 @@
-"""Run with: python -m pytest test_detect.py"""
+"""Run with: python -m pytest test_detect.py (needs the data zip and YOLOX, no GPU)."""
 import torch
 
 from evaluate import perfect, score

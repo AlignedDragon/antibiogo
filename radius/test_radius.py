@@ -8,6 +8,7 @@ import torch.nn.functional as F
 from data import DISK_R, Zones
 from student import SmallCNN
 from targets import BINS, SCALE, distill_loss, readouts, target
+from train import parse
 
 
 @pytest.fixture(scope="module")
@@ -68,3 +69,15 @@ def test_same_draws_give_the_same_crop(zones):
     kw = dict(augment=True, noise=0.03, shift=1.0)
     small, large = (zones.crops(i, res, draws=draws[:, i], **kw)[0] for res in (256, 512))
     assert (small - F.avg_pool2d(large, 2)).abs().mean() < 1e-3
+
+
+def test_odd_resolution_is_refused(zones):
+    with pytest.raises(AssertionError):
+        zones.crops(torch.tensor([0]), 384)
+
+
+@pytest.mark.parametrize("options", ["--model x --output gaussian", "--teacher x --legacy", "--teacher x --label visible"])
+def test_clashing_options_are_refused(options, monkeypatch):
+    monkeypatch.setattr("sys.argv", ["train.py", "--name", "x", *options.split()])
+    with pytest.raises(SystemExit):
+        parse()

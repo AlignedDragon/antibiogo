@@ -1,14 +1,11 @@
 """Plates with their disks and dish, warped at random on the GPU for the detector."""
-import io, json, math, os, sys, zipfile
-from concurrent.futures import ThreadPoolExecutor
+import math, os, sys
 
-import numpy as np
 import torch
 import torch.nn.functional as F
-from PIL import Image
 
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "radius"))
-from data import ZIP, plate_split
+from data import load
 
 SIZE = 1024                                         # width of the stored photos
 CORNER = 0.12                                       # corner radius of a rectangular dish, as a share of its width
@@ -22,13 +19,8 @@ class Plates:
     """
 
     def __init__(self, split, device="cuda", limit=None):
-        with zipfile.ZipFile(ZIP) as z:
-            self.names = [n for n, s in plate_split(z).items() if s == split][:limit]
-            dishes, disks = (json.loads(z.read(f"antidata/complete/{f}_1024.json")) for f in ("DishBoxes", "pellets"))
-            blobs = [z.read(f"antidata/complete/images/{n}") for n in self.names]
-        with ThreadPoolExecutor(8) as pool:
-            photos = list(pool.map(lambda b: np.array(Image.open(io.BytesIO(b)).convert("RGB")), blobs))
-        self.photos = torch.from_numpy(np.stack(photos)).to(device)
+        self.names, photos, dishes, disks = load(split, limit, "DishBoxes", "pellets")
+        self.photos = photos.to(device)
         self.shapes = torch.full((len(self.names), 21, 6), -1.0)
         for i, n in enumerate(self.names):
             x, y, w, h, is_round = dishes[n]
@@ -89,7 +81,7 @@ class Plates:
         disk = shapes[torch.arange(n), row]
         lost = (disk[:, 0] == 0) & (rand(0, 1) < 1 / 3)
         shapes = shapes.clone()
-        shapes[torch.arange(n)[lost.cpu()], row[lost], 0] = -1
+        shapes[lost, row[lost], 0] = -1
         centre, r = disk[:, None, None, 1:3], disk[:, None, None, 3:4] / 2
         away = photo_xy - centre
         d = away.norm(dim=-1, keepdim=True).clamp(min=1e-3)

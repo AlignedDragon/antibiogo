@@ -7,7 +7,7 @@ import torch.nn.functional as F
 from timm.utils import ModelEmaV3
 
 from big import BigCNN
-from data import MM, Zones
+from data import MM, NOISE, SHIFT, Zones
 from evaluate import metrics
 from student import SmallCNN
 from targets import BINS, distill_loss, gaussian_nll, readouts, target
@@ -31,8 +31,8 @@ def parse():
     p.add_argument("--drop-path", type=float, default=0.2, help="timm models only")
     p.add_argument("--lr", type=float)
     p.add_argument("--wd", type=float)
-    p.add_argument("--noise", type=float, default=0.03, help="relative error of the disk size")
-    p.add_argument("--shift", type=float, default=1.0, help="error of the disk centre, crop pixels")
+    p.add_argument("--noise", type=float, default=NOISE, help="relative error of the disk size")
+    p.add_argument("--shift", type=float, default=SHIFT, help="error of the disk centre, crop pixels")
     p.add_argument("--label", choices=["true", "visible"], default="true",
                    help="with a wrong disk size: predict the true radius, or the one seen in the crop")
     p.add_argument("--teacher", help="file from teacher.py: learn from these outputs too, on the same crops")
@@ -43,6 +43,12 @@ def parse():
     for k, v in DEFAULTS.get(a.model, DEFAULTS["big"]).items():
         if getattr(a, k) is None:
             setattr(a, k, v)
+    if a.overfit:
+        a.teacher = None                # its outputs belong to the whole training set
+    if a.output == "gaussian" and a.model != "cnn":
+        p.error("--output gaussian works only with --model cnn")
+    if a.teacher and (a.legacy or a.label == "visible" or a.output == "gaussian"):
+        p.error("--teacher needs scaled crops, true labels and bins, like the teacher itself")
     return a
 
 
@@ -72,10 +78,13 @@ def main():
     if a.overfit:
         train.keep(a.overfit)
         val = train
+    a.batch = min(a.batch, len(train))
     true_mm = (val.r * 3 / val.disk).cpu().numpy()
 
     big = a.model != "cnn"
     model = BigCNN(a.model, a.drop_path) if big else SmallCNN(2 if a.output == "gaussian" else BINS)
+    if big:
+        model.net.set_grad_checkpointing()      # slower, but fits a 32 GB GPU
     model.to(DEVICE)
     ema = ModelEmaV3(model, decay=0.999, use_warmup=True) if big else None
     final = ema.module if big else model        # the model we evaluate and save
@@ -86,7 +95,7 @@ def main():
     sched = torch.optim.lr_scheduler.LambdaLR(
         opt, lambda s: min((s + 1) / warmup, 0.5 * (1 + math.cos(math.pi * s / steps))))
 
-    mistakes = {} if a.overfit else dict(augment=True, noise=a.noise, shift=a.shift)
+    mistakes = {} if a.overfit or a.legacy else dict(augment=True, noise=a.noise, shift=a.shift)
     if a.teacher:
         views = torch.load(a.teacher, map_location=DEVICE)
         assert views["keys"] == train.keys and (views["noise"], views["shift"]) == (a.noise, a.shift)
@@ -100,11 +109,9 @@ def main():
             view = view_order[epoch % len(view_order)]
             draws, teacher = views["draws"][view], views["logits"][view]
         for i in batches:
-            if a.legacy:
-                img, r, _ = train.crops(i, disk_norm=False)
-            else:
-                img, true, visible = train.crops(i, a.res, **mistakes, draws=draws[:, i] if a.teacher else None)
-                r = true if a.label == "true" else visible
+            img, true, visible = train.crops(i, a.res, disk_norm=not a.legacy, **mistakes,
+                                             draws=draws[:, i] if a.teacher else None)
+            r = true if a.label == "true" else visible
             out = model(img)
             if a.teacher:
                 loss = distill_loss(out, teacher[i].float(), target(r))

@@ -1,11 +1,7 @@
 """The repo's phone CNN: Keras MobileNetV3-Small with the same layer widths, in PyTorch."""
 import torch.nn as nn
 import torch.nn.functional as F
-
-
-def depth(v):
-    new = max(8, int(v + 4) // 8 * 8)
-    return new + 8 if new < 0.9 * v else new
+from timm.layers import make_divisible as depth
 
 
 class ConvBN(nn.Sequential):

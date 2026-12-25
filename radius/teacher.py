@@ -3,12 +3,12 @@
 Example: python teacher.py views.pt tf_efficientnetv2_xl.in21k=RUN/best.pt convnext_xxlarge.clip_laion2b_soup_ft_in12k=RUN/best.pt
 Several models are averaged as probabilities. Students then train on exactly these crops (train.py --teacher).
 """
-import argparse, os
+import argparse, json, os
 
 import torch
 
 from big import BigCNN
-from data import Zones
+from data import NOISE, SHIFT, Zones
 
 
 @torch.no_grad()
@@ -19,8 +19,8 @@ def main():
     p.add_argument("--views", type=int, default=30)
     p.add_argument("--res", type=int, default=256)
     p.add_argument("--batch", type=int, default=64)
-    p.add_argument("--noise", type=float, default=0.03, help="as in train.py")
-    p.add_argument("--shift", type=float, default=1.0, help="as in train.py")
+    p.add_argument("--noise", type=float, default=NOISE, help="as in train.py")
+    p.add_argument("--shift", type=float, default=SHIFT, help="as in train.py")
     p.add_argument("--limit", type=int, help="use only this many plates (for tests)")
     a = p.parse_args()
     assert not os.path.exists(a.out)
@@ -28,6 +28,8 @@ def main():
     models = []
     for m in a.models:
         name, weights = m.split("=")
+        with open(f"{os.path.dirname(weights)}/config.json") as f:
+            assert json.load(f)["res"] == a.res, f"{weights} was trained at another resolution"
         model = BigCNN(name, pretrained=False).cuda().eval()
         model.load_state_dict(torch.load(weights))
         models.append(model)
