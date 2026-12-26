@@ -23,7 +23,6 @@ One model finds the dish and its disks, another measures the zone around each di
 | `detect/` | trains and exports the detector (YOLOX-Nano, 640 px) |
 | `radius/` | trains and exports the zone model (MobileNetV4-Small, 256 px), the larger models that teach it, and the small CNN |
 | `phone/` | `read_plate.py` reads a photo with the two TFLite files: the reference for the app |
-| `xyr/`, `yolo/` | the earlier models |
 
 - **Setup:** two Python 3.12 environments, `requirements-torch.txt` (training, tests) and `requirements-tf.txt` (export, `phone/`).
   The data is read from `~/antidata.zip` (or `$ANTIDATA`), weights and YOLOX from `~/antibiogo_models` (`$YOLOX_DIR`).
@@ -35,3 +34,5 @@ One model finds the dish and its disks, another measures the zone around each di
 - **Export:** see the top of `detect/export.py` and `radius/export.py`.
 
 Do not tune on the test set: it was used once, for the final numbers.
+
+The earlier models (`xyr/`, `yolo/`) are in the git history, at commit `3efcae5`.

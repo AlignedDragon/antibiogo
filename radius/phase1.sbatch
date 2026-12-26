@@ -14,7 +14,7 @@ mkdir -p "$OUT"
 run "check_A --legacy --output gaussian --epochs 1 --limit 40" && run "check_B --epochs 1 --limit 40" || exit 1
 echo "check passed $(date)"
 
-# legacy: compare with xyr/results.json
+# legacy: compare with xyr/results.json at commit 3efcae5
 xargs -P 3 -I{} bash -c 'run "{}"' <<RUNS || status=1
 A_s0 --output gaussian --seed 0
 B_s0 --seed 0
