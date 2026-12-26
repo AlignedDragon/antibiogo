@@ -1,0 +1,4 @@
+Tl_s1 --lr 1e-3 --epochs 30 --seed 1 --model mobilenetv4_conv_aa_large.e230_r384_in12k_ft_in1k
+Tm_s1 --lr 1e-3 --epochs 30 --seed 1 --model mobilenetv4_conv_medium.e250_r384_in12k_ft_in1k
+Tl_s2 --lr 1e-3 --epochs 30 --seed 2 --model mobilenetv4_conv_aa_large.e230_r384_in12k_ft_in1k
+Tm_s2 --lr 1e-3 --epochs 30 --seed 2 --model mobilenetv4_conv_medium.e250_r384_in12k_ft_in1k

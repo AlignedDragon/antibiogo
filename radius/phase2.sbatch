@@ -1,0 +1,20 @@
+#!/bin/bash
+#SBATCH --job-name=radius_big
+#SBATCH --time=04:00:00
+#SBATCH --gpus=1
+#SBATCH --gres=gpumem:30g
+#SBATCH --cpus-per-task=4
+#SBATCH --mem-per-cpu=8G
+#SBATCH --output=/cluster/scratch/msayfiddinov/antibiogo_runs/logs/%x_%j.log
+# Usage, from radius/: sbatch phase2.sbatch V_s0 --model tf_efficientnetv2_xl.in21k (more train.py options may follow)
+set -o pipefail
+source ../env.sh
+OUT=$RUNS/phase2_$SLURM_JOB_ID
+mkdir -p "$OUT"
+NAME=$1; shift
+train() { $PYTHON train.py --out "$OUT" --res 512 "$@"; }
+nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -l 30 > "$OUT/gpu_mib.txt" &
+echo "== can it learn 64 crops by heart?"
+train --name check --overfit 64 --limit 10 "$@" --epochs 150 --stop 150 | awk 'NR == 1 || NR % 30 == 1' || exit 1
+echo "== training"
+train --name $NAME "$@"

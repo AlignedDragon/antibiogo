@@ -1,0 +1,2 @@
+Tm_256 --lr 1e-3 --epochs 30 --model mobilenetv4_conv_medium.e250_r384_in12k_ft_in1k
+Tl_256 --lr 1e-3 --epochs 30 --model mobilenetv4_conv_aa_large.e230_r384_in12k_ft_in1k

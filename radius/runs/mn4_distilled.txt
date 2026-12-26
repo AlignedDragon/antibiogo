@@ -1,0 +1,6 @@
+H30_s0 --lr 1e-3 --epochs 30 --seed 0 --teacher /cluster/scratch/msayfiddinov/antibiogo_runs/views_mn4_l3m3.pt
+H30_s1 --lr 1e-3 --epochs 30 --seed 1 --teacher /cluster/scratch/msayfiddinov/antibiogo_runs/views_mn4_l3m3.pt
+H30_s2 --lr 1e-3 --epochs 30 --seed 2 --teacher /cluster/scratch/msayfiddinov/antibiogo_runs/views_mn4_l3m3.pt
+H60_s0 --lr 1e-3 --epochs 60 --seed 0 --teacher /cluster/scratch/msayfiddinov/antibiogo_runs/views_mn4_l3m3.pt
+H60_s1 --lr 1e-3 --epochs 60 --seed 1 --teacher /cluster/scratch/msayfiddinov/antibiogo_runs/views_mn4_l3m3.pt
+H60_s2 --lr 1e-3 --epochs 60 --seed 2 --teacher /cluster/scratch/msayfiddinov/antibiogo_runs/views_mn4_l3m3.pt
